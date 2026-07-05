@@ -145,6 +145,134 @@ module Spree::Api
           expect(json_response['errors']).to have_key('comment')
         end
       end
+
+      describe 'nested under a commentable' do
+        let!(:other_order) { create(:order) }
+        let!(:other_comment) do
+          Spree::Comment.create!(comment: 'Other order comment', commentable: other_order, user: user)
+        end
+
+        describe 'GET /api/orders/:order_id/comments' do
+          it "lists only that order's comments" do
+            get spree.api_order_comments_path(order)
+
+            expect(response).to have_http_status(:ok)
+            expect(json_response['comments'].count).to eq(1)
+            expect(json_response['comments'].first['id']).to eq(comment.id)
+          end
+
+          it 'returns a 404 for an unknown order' do
+            get spree.api_order_comments_path('NOT-A-REAL-NUMBER')
+
+            expect(response).to have_http_status(:not_found)
+          end
+        end
+
+        describe 'GET /api/orders/:order_id/comments/:id' do
+          it 'returns a comment within the order context' do
+            get spree.api_order_comment_path(order, comment)
+
+            expect(response).to have_http_status(:ok)
+            expect(json_response['id']).to eq(comment.id)
+          end
+
+          it 'returns a 404 for a comment belonging to another order' do
+            get spree.api_order_comment_path(order, other_comment)
+
+            expect(response).to have_http_status(:not_found)
+          end
+        end
+
+        describe 'POST /api/orders/:order_id/comments' do
+          it 'attaches the comment to the order from the URL' do
+            expect {
+              post spree.api_order_comments_path(order), params: {
+                comment: { comment: 'Scoped create' }
+              }
+            }.to change { order.comments.count }.by(1)
+
+            expect(response).to have_http_status(:created)
+            expect(json_response['commentable_type']).to eq('Spree::Order')
+            expect(json_response['commentable_id']).to eq(order.id)
+          end
+
+          it 'ignores a conflicting commentable in the body (the URL wins)' do
+            post spree.api_order_comments_path(order), params: {
+              comment: {
+                comment: 'URL wins',
+                commentable_type: 'Spree::Order',
+                commentable_id: other_order.id
+              }
+            }
+
+            expect(response).to have_http_status(:created)
+            expect(json_response['commentable_id']).to eq(order.id)
+          end
+        end
+
+        describe 'PUT /api/orders/:order_id/comments/:id' do
+          it 'updates a comment in context' do
+            put spree.api_order_comment_path(order, comment), params: {
+              comment: { comment: 'Edited in context' }
+            }
+
+            expect(response).to have_http_status(:ok)
+            expect(comment.reload.comment).to eq('Edited in context')
+          end
+
+          it 'returns a 404 when the comment is not in the order' do
+            put spree.api_order_comment_path(order, other_comment), params: {
+              comment: { comment: 'nope' }
+            }
+
+            expect(response).to have_http_status(:not_found)
+          end
+        end
+
+        describe 'DELETE /api/orders/:order_id/comments/:id' do
+          it 'deletes the comment' do
+            expect {
+              delete spree.api_order_comment_path(order, comment)
+            }.to change(Spree::Comment, :count).by(-1)
+
+            expect(response).to have_http_status(:no_content)
+          end
+
+          it 'returns a 404 (deleting nothing) for a comment in another order' do
+            expect {
+              delete spree.api_order_comment_path(order, other_comment)
+            }.not_to change(Spree::Comment, :count)
+
+            expect(response).to have_http_status(:not_found)
+          end
+        end
+
+        describe 'shipments as another commentable' do
+          let!(:shipment) { create(:shipment) }
+          let!(:shipment_comment) do
+            Spree::Comment.create!(comment: 'Shipment note', commentable: shipment, user: user)
+          end
+
+          it "lists a shipment's comments" do
+            get spree.api_shipment_comments_path(shipment)
+
+            expect(response).to have_http_status(:ok)
+            expect(json_response['comments'].count).to eq(1)
+            expect(json_response['comments'].first['id']).to eq(shipment_comment.id)
+          end
+
+          it 'creates a comment on the shipment' do
+            expect {
+              post spree.api_shipment_comments_path(shipment), params: {
+                comment: { comment: 'New shipment note' }
+              }
+            }.to change { shipment.comments.count }.by(1)
+
+            expect(response).to have_http_status(:created)
+            expect(json_response['commentable_type']).to eq('Spree::Shipment')
+          end
+        end
+      end
     end
 
     context 'as a non-admin user' do
@@ -158,6 +286,14 @@ module Spree::Api
             commentable_id: order.id,
             user_id: user.id
           }
+        }
+
+        expect(response).to have_http_status(:unauthorized)
+      end
+
+      it 'is not authorized to create a comment nested under an order' do
+        post spree.api_order_comments_path(order), params: {
+          comment: { comment: 'Nope' }
         }
 
         expect(response).to have_http_status(:unauthorized)

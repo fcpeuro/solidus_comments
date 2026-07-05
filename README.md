@@ -70,6 +70,50 @@ curl -X PUT \
   "https://your-store.example.com/api/comments/1"
 ```
 
+### Comments nested under a commentable
+
+Comments are also exposed nested under their commentable, scoped to that parent.
+Out of the box this covers orders and shipments (the models Solidus Comments
+makes commentable), addressed by **number** — the same identifier the rest of the
+Solidus API uses:
+
+| Method | Path                                        | Description                          |
+|--------|---------------------------------------------|--------------------------------------|
+| GET    | `/api/orders/:order_number/comments`        | List that order's comments           |
+| GET    | `/api/orders/:order_number/comments/:id`    | View one of that order's comments     |
+| POST   | `/api/orders/:order_number/comments`        | Create a comment on the order        |
+| PUT    | `/api/orders/:order_number/comments/:id`    | Update one of that order's comments   |
+| DELETE | `/api/orders/:order_number/comments/:id`    | Delete one of that order's comments   |
+
+The same routes exist for shipments under `/api/shipments/:shipment_number/comments`.
+
+The parent is the source of truth: the collection is always scoped to it (a
+comment belonging to a different parent returns `404`), and on create the
+commentable is taken from the URL — you do **not** send `commentable_type` /
+`commentable_id`, and any that are sent are ignored.
+
+```shell
+# List a single order's comments
+curl -H "Authorization: Bearer YOUR_API_KEY" \
+  "https://your-store.example.com/api/orders/R123456789/comments"
+
+# Add a comment to that order
+curl -X POST \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"comment": {"comment": "Customer called about this order"}}' \
+  "https://your-store.example.com/api/orders/R123456789/comments"
+
+# Delete one of its comments
+curl -X DELETE \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  "https://your-store.example.com/api/orders/R123456789/comments/42"
+```
+
+To expose these nested routes for another `acts_as_commentable` model, add an
+entry to `Spree::Api::CommentsController::COMMENTABLE_PARENTS` and a matching
+nested `resources :comments` block in the routes.
+
 Installation
 ------------
 

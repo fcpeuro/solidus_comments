@@ -11,4 +11,8 @@ Spree::Core::Engine.routes.draw do
       end
     end
   end
+
+  namespace :api, defaults: {format: "json"} do
+    resources :comments, only: [:index, :show, :create, :update]
+  end
 end
